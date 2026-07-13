@@ -1,5 +1,5 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "@effect/platform"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { type TodoError } from "../../domain/todo.error"
 import { createTodo } from "../../programs/create-todo.program"
 import { listTodo } from "../../programs/list-todo.program"
@@ -13,9 +13,7 @@ import {
   renderTodo,
   renderTodos,
 } from "./encode"
-
-const CreateTodoRequest = Schema.Struct({ title: Schema.String })
-const PathId = Schema.Struct({ id: Schema.String })
+import { CreateTodoRequest, PathId } from "./dto"
 
 const extractContext = Effect.gen(function* () {
   const req = yield* HttpServerRequest.HttpServerRequest
