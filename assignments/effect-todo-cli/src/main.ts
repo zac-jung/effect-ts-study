@@ -2,14 +2,13 @@ import { Command, ValidationError } from "@effect/cli";
 import { NodeContext, NodeRuntime } from "@effect/platform-node";
 import { Console, Effect, Layer } from "effect";
 import { todoCommand } from "./cli";
-import { InMemoryTodoRepositoryLive } from "./layers/InMemoryTodoRepository";
+import { FileTodoRepositoryLive } from "./layers/FileTodoRepository";
 import { IncrementingIdGeneratorLive } from "./layers/IncrementingIdGenerator";
 
 const AppLive = Layer.mergeAll(
-  NodeContext.layer,
-  InMemoryTodoRepositoryLive,
+  FileTodoRepositoryLive,
   IncrementingIdGeneratorLive,
-);
+).pipe(Layer.provideMerge(NodeContext.layer));
 
 const cli = Command.run(todoCommand, {
   name: "Effect Todo CLI",
