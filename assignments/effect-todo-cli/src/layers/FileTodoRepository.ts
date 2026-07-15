@@ -1,4 +1,4 @@
-import { Effect, Layer, Config, Schema } from "effect";
+import { Effect, Layer, Config, Schema, Schedule } from "effect";
 import {
   StorageError,
   TodoNotFoundError,
@@ -53,13 +53,29 @@ export const FileTodoRepositoryLive = Layer.effect(
 
     const writeTodos = (todos: ReadonlyArray<Todo>) =>
       Effect.gen(function* () {
-        yield* Schema.decodeUnknown(Todos)(todos).pipe(
+        const validTodos = yield* Schema.decodeUnknown(Todos)(todos).pipe(
           toStorageError("validate"),
         );
+
+        const tempPath = yield* fs
+          .makeTempFile({ prefix: "effect-todo-", suffix: ".json" })
+          .pipe(toStorageError("create temporary file"));
+
+        yield* Effect.addFinalizer(() =>
+          fs.remove(tempPath).pipe(Effect.catchAll(() => Effect.void)),
+        );
+
         yield* fs
-          .writeFileString(path, JSON.stringify(todos, null, 2))
-          .pipe(toStorageError("write"));
-      });
+          .writeFileString(tempPath, JSON.stringify(validTodos, null, 2))
+          .pipe(
+            toStorageError("write temp file"),
+            Effect.retry(Schedule.recurs(2)),
+          );
+
+        yield* fs
+          .rename(tempPath, path)
+          .pipe(toStorageError("rename temp file"));
+      }).pipe(Effect.scoped);
 
     const updateTodos = <A, E>(
       update: (
