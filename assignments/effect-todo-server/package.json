@@ -16,12 +16,17 @@
   },
   "dependencies": {
     "@effect/cli": "catalog:",
+    "@effect/experimental": "catalog:",
     "@effect/platform": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@effect/sql": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "better-sqlite3": "^12.11.1",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "eslint-config-effect": "workspace:*",
