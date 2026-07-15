@@ -1,10 +1,10 @@
 import { Command } from "@effect/cli"
 import { Console, Effect } from "effect"
-import type { Todo } from "../../domain/Todo"
+import { isTodoCompleted, type Todo } from "../../domain/Todo"
 import { listTodos } from "../../programs/listTodos"
 
 const renderTodo = (todo: Todo): string =>
-  `${todo.isDone ? "✓" : "○"} #${todo.id} ${todo.title}`
+  `${isTodoCompleted(todo) ? "✓" : "○"} #${todo.id} ${todo.title}`
 
 export const listCommand = Command.make("list", {}, () =>
   listTodos().pipe(

@@ -24,7 +24,9 @@ export const MemoryTodoRepository = Layer.effect(
       update: (todo) =>
         Ref.updateAndGet(todosRef, (todos) =>
           todos.map((current) => (current.id === todo.id ? todo : current))
-        ).pipe(Effect.map(() => todo))
+        ).pipe(Effect.map(() => todo)),
+      delete: (id) =>
+        Ref.update(todosRef, (todos) => todos.filter((todo) => todo.id !== id))
     })
   })
 )

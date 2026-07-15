@@ -85,7 +85,7 @@ HTTP middleware는 header를 Schema로 검증하고 값이 없으면 request id�
 
 직접 `FiberRef`, Node `AsyncLocalStorage`, global singleton은 노출하지 않는다. 전 구간 parameter drilling도 하지 않는다. `RequestContext` dependency는 Effect의 `R` channel에 남고 test에서 fake value로 제공한다.
 
-접근 허용 범위는 adapter, application program, audit, error/observability다. domain과 repository에서 `RequestContext` import를 ESLint로 차단한다. gRPC는 이번에 구현하지 않지만 이후 adapter가 같은 `RequestMetadata` contract를 제공할 수 있다.
+직접 접근은 `adapters/http`와 `programs`로 제한한다. HTTP error/observability middleware는 adapter 안에 두고, program이 request metadata를 포함한 immutable audit record를 완성해 `AuditLog`에 넘긴다. AuditLog Layer, domain, repository, server assembly는 `RequestContext`를 읽지 않는다. 이 deny-by-default 경계를 ESLint로 강제한다. gRPC는 이번에 구현하지 않지만 이후 adapter가 같은 `RequestMetadata` contract를 제공할 수 있다.
 
 ### 3. Tagged application error와 transport error를 분리
 

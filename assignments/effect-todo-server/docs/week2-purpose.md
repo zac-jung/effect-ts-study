@@ -167,15 +167,15 @@ raw HTTP request
 `RequestContext`는 전 구간 parameter로 전달하지 않고 request별 `Context.Tag` service로 주입한다. 직접 `FiberRef`나 Node `AsyncLocalStorage`를 노출하지 않는다. 이 방식은 parameter drilling을 피하면서 필요한 dependency를 `Effect<A, E, R>`의 `R` channel에 남긴다.
 
 ```txt
-HTTP adapter       -> RequestContext 생성/제공
-program/audit      -> RequestContext 사용 가능
-domain             -> 사용 금지
-repository         -> 사용 금지
+HTTP adapter       -> RequestContext 생성/제공, error/log correlation
+program            -> RequestContext를 읽어 audit data 완성
+domain/repository  -> 사용 금지
+layers/server/main -> 사용 금지
 ```
 
-`RequestContext`를 읽을 수 있는 위치는 ESLint import boundary로 제한한다. domain과 repository에서의 직접 import 및 re-export를 차단한다.
+`RequestContext` 직접 접근은 `adapters/http`와 `programs`만 허용하고 ESLint import boundary로 강제한다.
 
-Audit는 `RequestContext`를 읽어 immutable `AuditEvent`를 완성하고, 완성된 event를 transaction의 `beforeCommit` hook에 등록한다. hook 실행 시 ambient context를 다시 조회하지 않는다.
+Program은 `RequestContext`를 읽어 immutable `AuditEvent`를 완성하고, 완성된 event를 transaction의 `beforeCommit` hook에 등록한다. AuditLog Layer와 hook 실행 시 ambient context를 다시 조회하지 않는다.
 
 공통 `RequestMetadata` contract는 HTTP나 gRPC를 모른다. 이번 구현이 끝난 뒤 학습자가 같은 contract를 사용해 gRPC adapter를 직접 손코딩한다. gRPC adapter와 불필요한 generic transport factory는 이번 구현 범위에서 제외한다.
 

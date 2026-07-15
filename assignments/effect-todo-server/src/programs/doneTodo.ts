@@ -1,6 +1,6 @@
-import { Effect } from "effect"
-import { completeTodo, TodoNotFound } from "../domain/Todo"
-import type { Todo } from "../domain/Todo"
+import { Clock, Effect } from "effect"
+import { TodoAlreadyCompleted, TodoNotFound, completeTodo } from "../domain/Todo"
+import type { Todo, TodoId } from "../domain/Todo"
 import { StorageError, TodoRepository } from "../services/TodoRepository"
 
 export interface DoneTodoResult {
@@ -8,10 +8,10 @@ export interface DoneTodoResult {
 }
 
 export const doneTodo = (
-  id: number
+  id: TodoId
 ): Effect.Effect<
   DoneTodoResult,
-  TodoNotFound | StorageError,
+  TodoNotFound | TodoAlreadyCompleted | StorageError,
   TodoRepository
 > =>
   Effect.gen(function* () {
@@ -19,10 +19,12 @@ export const doneTodo = (
     const todo = yield* repository.findById(id)
 
     if (todo === undefined) {
-      return yield* Effect.fail(new TodoNotFound({ id }))
+      return yield* Effect.fail(new TodoNotFound({ todoId: id }))
     }
 
-    const updated = yield* repository.update(completeTodo(todo))
+    const completedAt = yield* Clock.currentTimeMillis
+    const updated = yield* completeTodo(todo, completedAt)
+    const saved = yield* repository.update(updated)
 
-    return { todo: updated }
+    return { todo: saved }
   })
