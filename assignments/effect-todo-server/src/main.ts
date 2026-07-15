@@ -1,5 +1,5 @@
-import { Console, Effect } from "effect"
+import { NodeRuntime } from "@effect/platform-node"
+import { Layer } from "effect"
+import { ServerLive } from "./server/live"
 
-const main = Console.log("effect-todo-server scaffold")
-
-void Effect.runPromise(main)
+Layer.launch(ServerLive).pipe(NodeRuntime.runMain)

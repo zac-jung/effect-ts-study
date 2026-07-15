@@ -7,8 +7,7 @@ import {
   normalizeAppError,
   normalizeDecodeError,
   normalizeDefect,
-  toErrorResponse,
-  toStructuredErrorLog
+  toErrorResponse
 } from "../src/adapters/http/errorContract"
 import {
   InvalidTodoTitle,
@@ -75,7 +74,7 @@ it("maps every expected AppError to the centralized HTTP policy", () => {
 
     const normalized = normalizeAppError(testCase.error, request)
     const response = toErrorResponse(normalized)
-    const log = toStructuredErrorLog(normalized)
+    const log = normalized
 
     expect(Schema.decodeUnknownSync(ProblemDetails)(response.body)).toEqual(response.body)
     expect(response.body.status).toBe(testCase.status)
@@ -104,7 +103,7 @@ it("maps decode failures to 400 validation problem details", () => {
 
   const normalized = normalizeDecodeError(parseError, request)
   const response = toErrorResponse(normalized)
-  const log = toStructuredErrorLog(normalized)
+  const log = normalized
 
   expect(response.body).toMatchObject({
     status: 400,
@@ -123,7 +122,7 @@ it("sanitizes unexpected defects while preserving internal cause metadata", () =
   const defect = new Error("db password leaked")
   const normalized = normalizeDefect(defect, request)
   const response = toErrorResponse(normalized)
-  const log = toStructuredErrorLog(normalized)
+  const log = normalized
 
   expect(response.body).toEqual({
     type: HttpErrorPolicies.Defect.type,

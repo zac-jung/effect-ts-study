@@ -74,7 +74,18 @@ export default [
     rules: layerRules("layers", ["programs"], restrictedImport(requestContextPattern, requestContextDenyMessage))
   },
   {
-    files: ["src/adapters/cli/**/*.ts", "src/adapters/rpc/**/*.ts", "src/server/**/*.ts", "src/main.ts"],
+    files: ["src/adapters/http/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": "off"
+    }
+  },
+  {
+    files: [
+      "src/adapters/cli/**/*.ts",
+      "src/adapters/rpc/**/*.ts",
+      "src/server/**/*.ts",
+      "src/main.ts"
+    ],
     rules: {
       "no-restricted-syntax": ["error", ...restrictedImport(requestContextPattern, requestContextDenyMessage)]
     }

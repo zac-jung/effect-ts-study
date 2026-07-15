@@ -1,16 +1,12 @@
 import { Effect, ParseResult, Schema } from "effect"
-import { RequestMetadata } from "../../services/RequestContext"
+import { RequestContextIdentifier, RequestMetadata } from "../../services/RequestContext"
 
 export const REQUEST_ID_HEADER = "X-Request-Id"
 export const ACTOR_ID_HEADER = "X-Actor-Id"
 export const DEFAULT_ACTOR_ID = "anonymous"
 export const REQUEST_HEADER_VALUE_PATTERN = /^[A-Za-z0-9._:-]+$/
 
-const RequestHeaderValue = Schema.String.pipe(
-  Schema.minLength(1),
-  Schema.maxLength(128),
-  Schema.pattern(REQUEST_HEADER_VALUE_PATTERN)
-)
+const RequestHeaderValue = RequestContextIdentifier
 
 export type RequestHeaderValue = Schema.Schema.Type<typeof RequestHeaderValue>
 

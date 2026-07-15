@@ -74,20 +74,6 @@ export interface NormalizedError {
   readonly cause: Cause.Cause<unknown>
 }
 
-export interface StructuredErrorLog {
-  readonly requestId: string
-  readonly actorId: string
-  readonly operation: string
-  readonly category: HttpErrorPolicyKey
-  readonly type: string
-  readonly title: string
-  readonly status: number
-  readonly code: string
-  readonly detail: string
-  readonly logLevel: HttpLogLevel
-  readonly cause: Cause.Cause<unknown>
-}
-
 const problemDetailsFrom = (normalized: NormalizedError): ProblemDetails => ({
   type: normalized.type,
   title: normalized.title,
@@ -95,20 +81,6 @@ const problemDetailsFrom = (normalized: NormalizedError): ProblemDetails => ({
   detail: normalized.detail,
   code: normalized.code,
   requestId: normalized.requestId
-})
-
-const structuredLogFrom = (normalized: NormalizedError): StructuredErrorLog => ({
-  requestId: normalized.requestId,
-  actorId: normalized.actorId,
-  operation: normalized.operation,
-  category: normalized.category,
-  type: normalized.type,
-  title: normalized.title,
-  status: normalized.status,
-  code: normalized.code,
-  detail: normalized.detail,
-  logLevel: normalized.logLevel,
-  cause: normalized.cause
 })
 
 const makeNormalizedError = (
@@ -132,7 +104,7 @@ const makeNormalizedError = (
   cause
 })
 
-type KnownAppError =
+export type KnownAppError =
   | InvalidTodoTitle
   | TodoNotFound
   | TodoAlreadyCompleted
@@ -176,16 +148,27 @@ export const normalizeAppError = (
   )
 }
 
-export const normalizeDecodeError = (
-  error: ParseResult.ParseError,
-  request: RequestMetadata
+export const normalizeValidationError = (
+  detail: string,
+  request: RequestMetadata,
+  cause: Cause.Cause<unknown>
 ): NormalizedError =>
   makeNormalizedError(
     HttpErrorPolicies.Validation,
     request,
     "Validation",
     "VALIDATION_ERROR",
+    detail,
+    cause
+  )
+
+export const normalizeDecodeError = (
+  error: ParseResult.ParseError,
+  request: RequestMetadata
+): NormalizedError =>
+  normalizeValidationError(
     ParseResult.TreeFormatter.formatErrorSync(error),
+    request,
     Cause.fail(error)
   )
 
@@ -203,7 +186,6 @@ export const normalizeDefect = (
   )
 
 export const toProblemDetails = problemDetailsFrom
-export const toStructuredErrorLog = structuredLogFrom
 export const toRequestIdHeader = (requestId: string) => ({ "X-Request-Id": requestId })
 export const toErrorResponse = (normalized: NormalizedError) => ({
   headers: toRequestIdHeader(normalized.requestId),

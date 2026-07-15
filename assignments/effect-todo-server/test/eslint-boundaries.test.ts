@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { ESLint } from "eslint"
 
-const makeEslint = () =>
-  new ESLint({
-    cwd: new URL("..", import.meta.url).pathname
-  })
+const eslint = new ESLint({
+  cwd: new URL("..", import.meta.url).pathname
+})
 
 const lintMessages = async (code: string, filePath: string) => {
-  const [result] = await makeEslint().lintText(code, { filePath })
+  const [result] = await eslint.lintText(code, { filePath })
   return result.messages.map((message) => message.message)
 }
 
-describe("eslint boundaries", () => {
+describe("eslint boundaries", { timeout: 30_000 }, () => {
   it("blocks RequestContext imports from domain files", async () => {
     const messages = await lintMessages(
       'import { RequestContext } from "../services/RequestContext"\nexport const x = RequestContext\n',

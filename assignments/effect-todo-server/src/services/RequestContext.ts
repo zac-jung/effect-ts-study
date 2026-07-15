@@ -1,16 +1,14 @@
 import { Context, Schema } from "effect"
 
+export const RequestContextIdentifier = Schema.String.pipe(
+  Schema.minLength(1),
+  Schema.maxLength(128),
+  Schema.pattern(/^[A-Za-z0-9._:-]+$/)
+)
+
 export const RequestMetadata = Schema.Struct({
-  requestId: Schema.String.pipe(
-    Schema.minLength(1),
-    Schema.maxLength(128),
-    Schema.pattern(/^[A-Za-z0-9._:-]+$/)
-  ),
-  actorId: Schema.String.pipe(
-    Schema.minLength(1),
-    Schema.maxLength(128),
-    Schema.pattern(/^[A-Za-z0-9._:-]+$/)
-  ),
+  requestId: RequestContextIdentifier,
+  actorId: RequestContextIdentifier,
   requestedAt: Schema.Number,
   operation: Schema.String
 })
