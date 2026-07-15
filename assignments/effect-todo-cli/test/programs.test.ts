@@ -1,5 +1,8 @@
 import { it, expect } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { FileSystem } from "@effect/platform";
+import { NodeContext } from "@effect/platform-node";
+import { ConfigProvider, Effect, Layer } from "effect";
+import { FileTodoRepositoryLive } from "../src/layers/FileTodoRepository";
 import { InMemoryTodoRepositoryLive } from "../src/layers/InMemoryTodoRepository";
 import { IncrementingIdGeneratorLive } from "../src/layers/IncrementingIdGenerator";
 import { addTodo } from "../src/programs/addTodo";
@@ -12,6 +15,11 @@ const TestLive = Layer.mergeAll(
   InMemoryTodoRepositoryLive,
   IncrementingIdGeneratorLive,
 );
+
+const FileTestLive = Layer.mergeAll(
+  FileTodoRepositoryLive,
+  IncrementingIdGeneratorLive,
+).pipe(Layer.provideMerge(NodeContext.layer));
 
 const TestImportReaderLive = Layer.succeed(TodoImportReader, {
   readTitles: () =>
@@ -46,4 +54,42 @@ it.effect("imports todo titles through the import reader service", () =>
     const todos = yield* listTodos;
     expect(todos).toEqual(imported);
   }).pipe(Effect.provide(Layer.mergeAll(TestLive, TestImportReaderLive))),
+);
+
+it.scoped("adds, lists, and marks todos done with file-backed services", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const todoFile = yield* fs.makeTempFile({
+      prefix: "effect-todo-test-",
+      suffix: ".json",
+    });
+
+    yield* fs.remove(todoFile);
+    yield* Effect.addFinalizer(() =>
+      fs.remove(todoFile).pipe(Effect.catchAll(() => Effect.void)),
+    );
+
+    const configProvider = ConfigProvider.fromMap(
+      new Map([["TODO_FILE", todoFile]]),
+    );
+
+    const program = Effect.gen(function* () {
+      const first = yield* addTodo("File layer 공부하기");
+      const second = yield* addTodo("Config로 경로 주입하기");
+
+      const beforeDone = yield* listTodos;
+      expect(beforeDone).toEqual([first, second]);
+
+      const done = yield* doneTodo(first.id);
+      expect(done).toEqual({ ...first, done: true });
+
+      const afterDone = yield* listTodos;
+      expect(afterDone).toEqual([{ ...first, done: true }, second]);
+    });
+
+    yield* program.pipe(
+      Effect.withConfigProvider(configProvider),
+      Effect.provide(FileTestLive),
+    );
+  }).pipe(Effect.provide(NodeContext.layer)),
 );
