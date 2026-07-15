@@ -1,6 +1,16 @@
 import { Command } from "@effect/cli"
-import { Console } from "effect"
+import { Console, Effect } from "effect"
+import type { Todo } from "../domain/Todo"
+import { listTodos } from "../programs/listTodos"
+
+const renderTodo = (todo: Todo): string =>
+  `${todo.isDone ? "✓" : "○"} #${todo.id} ${todo.title}`
 
 export const listCommand = Command.make("list", {}, () =>
-  Console.log("TODO list")
+  listTodos().pipe(
+    Effect.map(({ todos }) =>
+      todos.length === 0 ? "No todos." : todos.map(renderTodo).join("\n")
+    ),
+    Effect.flatMap(Console.log)
+  )
 )
