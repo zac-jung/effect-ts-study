@@ -26,6 +26,7 @@ export const FileTodoRepositoryLive = Layer.effect(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* todoFilePath;
+    const semaphore = yield* Effect.makeSemaphore(1);
 
     const readTodos = Effect.gen(function* () {
       const exists = yield* fs
@@ -60,32 +61,45 @@ export const FileTodoRepositoryLive = Layer.effect(
           .pipe(toStorageError("write"));
       });
 
+    const updateTodos = <A, E>(
+      update: (
+        todos: ReadonlyArray<Todo>,
+      ) => Effect.Effect<readonly [ReadonlyArray<Todo>, A], E, never>,
+    ) =>
+      Effect.gen(function* () {
+        const todos = yield* readTodos;
+        const [updatedTodos, result] = yield* update(todos);
+
+        yield* writeTodos(updatedTodos);
+
+        return result;
+      }).pipe(semaphore.withPermits(1));
+
     return {
       add: (todo: Todo) =>
-        Effect.gen(function* () {
-          const todos = yield* readTodos;
-          yield* writeTodos([...todos, todo]);
+        updateTodos((todos) =>
+          Effect.succeed([[...todos, todo], todo] as const),
+        ),
 
-          return todo;
-        }),
       list: readTodos,
+
       done: (id: TodoId) =>
-        Effect.gen(function* () {
-          const todos = yield* readTodos;
-          const todo = todos.find((todo) => todo.id === id);
+        updateTodos((todos) =>
+          Effect.gen(function* () {
+            const todo = todos.find((todo) => todo.id === id);
 
-          if (!todo) {
-            return yield* Effect.fail(new TodoNotFoundError({ id }));
-          }
+            if (!todo) {
+              return yield* Effect.fail(new TodoNotFoundError({ id }));
+            }
 
-          const updatedTodo = { ...todo, done: true };
-          const updatedTodos = todos.map((t) =>
-            t.id === id ? updatedTodo : t,
-          );
-          yield* writeTodos(updatedTodos);
+            const updatedTodo = { ...todo, done: true };
+            const updatedTodos = todos.map((todo) =>
+              todo.id === id ? updatedTodo : todo,
+            );
 
-          return updatedTodo;
-        }),
+            return [updatedTodos, updatedTodo] as const;
+          }),
+        ),
     };
   }),
 );
