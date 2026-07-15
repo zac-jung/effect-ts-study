@@ -2,6 +2,7 @@ import { it, expect } from "@effect/vitest";
 import { FileSystem } from "@effect/platform";
 import { NodeContext } from "@effect/platform-node";
 import { ConfigProvider, Effect, Layer } from "effect";
+import { FileTodoIdGeneratorLive } from "../src/layers/FileTodoIdGenerator";
 import { FileTodoRepositoryLive } from "../src/layers/FileTodoRepository";
 import { InMemoryTodoRepositoryLive } from "../src/layers/InMemoryTodoRepository";
 import { IncrementingIdGeneratorLive } from "../src/layers/IncrementingIdGenerator";
@@ -18,7 +19,7 @@ const TestLive = Layer.mergeAll(
 
 const FileTestLive = Layer.mergeAll(
   FileTodoRepositoryLive,
-  IncrementingIdGeneratorLive,
+  FileTodoIdGeneratorLive,
 ).pipe(Layer.provideMerge(NodeContext.layer));
 
 const TestImportReaderLive = Layer.succeed(TodoImportReader, {
@@ -88,8 +89,8 @@ it.scoped("adds, lists, and marks todos done with file-backed services", () =>
     });
 
     yield* program.pipe(
-      Effect.withConfigProvider(configProvider),
       Effect.provide(FileTestLive),
+      Effect.withConfigProvider(configProvider),
     );
   }).pipe(Effect.provide(NodeContext.layer)),
 );

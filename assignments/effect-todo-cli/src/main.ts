@@ -3,14 +3,14 @@ import { NodeContext, NodeRuntime } from "@effect/platform-node";
 import { Console, Effect, Layer } from "effect";
 import { todoCommand } from "./cli";
 import { FileTodoRepositoryLive } from "./layers/FileTodoRepository";
-import { IncrementingIdGeneratorLive } from "./layers/IncrementingIdGenerator";
+import { FileTodoIdGeneratorLive } from "./layers/FileTodoIdGenerator";
 import { FileTodoImportReaderLive } from "./layers/FileTodoImportReader";
 import { renderKnownError } from "./cli/renderError";
 
 const AppLive = Layer.mergeAll(
   FileTodoRepositoryLive,
   FileTodoImportReaderLive,
-  IncrementingIdGeneratorLive,
+  FileTodoIdGeneratorLive,
 ).pipe(Layer.provideMerge(NodeContext.layer));
 
 const cli = Command.run(todoCommand, {
