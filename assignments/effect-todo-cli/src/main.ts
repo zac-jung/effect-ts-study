@@ -4,9 +4,11 @@ import { Console, Effect, Layer } from "effect";
 import { todoCommand } from "./cli";
 import { FileTodoRepositoryLive } from "./layers/FileTodoRepository";
 import { IncrementingIdGeneratorLive } from "./layers/IncrementingIdGenerator";
+import { FileTodoImportReaderLive } from "./layers/FileTodoImportReader";
 
 const AppLive = Layer.mergeAll(
   FileTodoRepositoryLive,
+  FileTodoImportReaderLive,
   IncrementingIdGeneratorLive,
 ).pipe(Layer.provideMerge(NodeContext.layer));
 

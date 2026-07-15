@@ -1,8 +1,13 @@
-import { Args, Command } from "@effect/cli"
-import { Console } from "effect"
+import { Args, Command } from "@effect/cli";
+import { Console, Effect } from "effect";
+import { importTodos } from "../programs/importTodos";
 
-const file = Args.text({ name: "file" })
+const file = Args.text({ name: "file" });
 
 export const importCommand = Command.make("import", { file }, ({ file }) =>
-  Console.log(`TODO import: ${file}`)
-)
+  importTodos(file).pipe(
+    Effect.flatMap((todos) =>
+      Console.log(`Imported ${todos.length} todos from file: ${file}`),
+    ),
+  ),
+);

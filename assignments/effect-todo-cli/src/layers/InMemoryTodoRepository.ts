@@ -2,9 +2,9 @@ import { Layer, Effect } from "effect";
 import { TodoNotFoundError, TodoRepository } from "../services/TodoRepository";
 import { Todo, TodoId } from "../domain/todo";
 
-export const InMemoryTodoRepositoryLive = Layer.succeed(
+export const InMemoryTodoRepositoryLive = Layer.sync(
   TodoRepository,
-  (() => {
+  () => {
     let todos: ReadonlyArray<Todo> = [];
 
     return {
@@ -29,5 +29,5 @@ export const InMemoryTodoRepositoryLive = Layer.succeed(
           return updatedTodo;
         }),
     };
-  })(),
+  },
 );
