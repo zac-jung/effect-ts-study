@@ -1,6 +1,14 @@
 import { Clock, Effect } from "effect"
 import { TodoAlreadyCompleted, TodoNotFound, completeTodo } from "../domain/Todo"
 import type { Todo, TodoId } from "../domain/Todo"
+import { withSucceededAudit } from "./withSucceededAudit"
+import { AuditLog } from "../services/AuditLog"
+import { RequestContext } from "../services/RequestContext"
+import {
+  BeforeCommitError,
+  TransactionError,
+  TransactionManager
+} from "../services/TransactionManager"
 import { StorageError, TodoRepository } from "../services/TodoRepository"
 
 export interface DoneTodoResult {
@@ -11,10 +19,10 @@ export const doneTodo = (
   id: TodoId
 ): Effect.Effect<
   DoneTodoResult,
-  TodoNotFound | TodoAlreadyCompleted | StorageError,
-  TodoRepository
+  TodoNotFound | TodoAlreadyCompleted | StorageError | TransactionError | BeforeCommitError,
+  TodoRepository | TransactionManager | AuditLog | RequestContext
 > =>
-  Effect.gen(function* () {
+  withSucceededAudit(Effect.gen(function* () {
     const repository = yield* TodoRepository
     const todo = yield* repository.findById(id)
 
@@ -27,4 +35,7 @@ export const doneTodo = (
     const saved = yield* repository.update(updated)
 
     return { todo: saved }
+  }), {
+    action: "CompleteTodo",
+    target: ({ todo }) => `todo:${todo.id}`
   })
