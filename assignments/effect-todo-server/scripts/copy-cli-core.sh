@@ -82,6 +82,10 @@ for entry in "${copy_entries[@]}"; do
   cp -R "${source_root}/${source_dir}" "${target}"
 done
 
+# The CLI adapter moves one directory deeper: src/cli -> src/adapters/cli.
+find "${target_root}/adapters/cli" -type f -name "*.ts" -exec \
+  perl -pi -e 's#from "\.\./(domain|services|programs|layers)/#from "../../$1/#g' {} +
+
 echo "Copied CLI core and adapter into effect-todo-server:"
 for entry in "${copy_entries[@]}"; do
   source_dir="${entry%%:*}"

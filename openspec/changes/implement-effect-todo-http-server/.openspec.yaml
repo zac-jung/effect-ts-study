@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-07-15
+goal: Effect 방식의 request context, typed error, transaction lifecycle, audit
+  atomicity를 학습 가능한 HTTP server로 구현
