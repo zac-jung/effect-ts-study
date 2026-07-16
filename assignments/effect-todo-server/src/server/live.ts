@@ -10,9 +10,8 @@ import { TodoRepositoryLive } from "../layers/TodoRepositoryLive"
 import { TransactionManagerLive } from "../layers/TransactionManagerLive"
 
 /**
- * Production runtime wiring only. Business rules belong in domain/programs.
- * Spring의 @ConfigurationProperties처럼 환경변수를 typed config로 읽는다.
- * PORT나 DB_FILE이 없거나 parsing에 실패하면 server는 listen하지 않는다.
+ * 서버 시작 시 PORT와 DB_FILE 환경변수를 읽는다.
+ * 값이 없거나 PORT가 number가 아니면 시작을 중단한다.
  */
 export const ServerConfig = Config.all({
   port: Config.number("PORT"),
@@ -20,47 +19,44 @@ export const ServerConfig = Config.all({
 })
 
 /**
- * Spring의 persistence @Configuration/@Bean 조립에 해당한다.
- *
- * 각 Live Layer는 service port의 production 구현이며 모두 같은 SqlClient를
- * 공유한다. 이 공유가 Todo mutation과 audit append를 하나의 SQLite
- * transaction으로 묶을 수 있게 한다. Program은 SqlClient나 SQL을 모른다.
+ * dbFile의 SQLite를 열고 schema, repository, audit, transaction service를 준비한다.
+ * 모든 service가 같은 SqlClient를 사용하므로 Todo 변경과 audit 기록이
+ * 하나의 transaction에서 함께 commit되거나 rollback된다.
  */
 export const makePersistenceLive = (dbFile: string) =>
   Layer.mergeAll(
-    // Server가 listen하기 전에 todos/audit_logs table 초기화를 완료한다.
+    // Server가 listen하기 전에 table과 DB 관련 service를 모두 준비한다.
     SqliteSchemaLive,
     TodoRepositoryLive,
     AuditLogLive,
     TransactionManagerLive,
     IdGeneratorLive
   ).pipe(
-    // 위 Layer들의 SqlClient dependency를 하나의 SQLite implementation으로 채운다.
-    // provideMerge는 dependency를 제공하면서 같은 client를 graph에 유지한다.
+    // 위 service들이 요구하는 SqlClient를 하나의 SQLite connection으로 채운다.
     Layer.provideMerge(
       SqliteClient.layer({
         filename: dbFile,
-        // 학습용 단일 DB file 구성을 단순화한다. 높은 동시성이 필요하면 WAL을 검토한다.
+        // 별도 WAL file 없이 하나의 SQLite file만 사용한다.
         disableWAL: true
       })
     )
   )
 
 /**
- * SpringApplication/ApplicationContext에 대응하는 최종 Layer graph다.
- * Config 조회가 Effect이므로, 조회한 값으로 만든 Layer를 unwrapEffect로 펼친다.
- * Layer.launch의 Scope가 종료되면 Node server와 SQLite resource finalizer도 실행된다.
+ * 환경변수를 읽어 HTTP API, SQLite service, NodeHttpServer를 하나의 Layer로 조립한다.
+ * 여기서는 조립만 하며 아직 서버를 실행하지 않는다. main.ts의 Layer.launch가 실행한다.
  */
 export const ServerLive = Layer.unwrapEffect(
   Effect.gen(function* () {
+    // 실제 Layer가 만들어질 때 runtime 환경변수를 읽는다.
     const { port, dbFile } = yield* ServerConfig
 
     return HttpApiBuilder.serve(requestContextMiddleware).pipe(
-      // @RestController에 대응: endpoint contract와 handler를 제공한다.
+      // 요청을 Todo endpoint handler로 연결한다.
       Layer.provide(TodoApiLive),
-      // Program이 요구하는 Repository/Audit/Transaction/IdGenerator를 제공한다.
+      // Handler가 사용할 DB/repository/transaction service를 연결한다.
       Layer.provide(makePersistenceLive(dbFile)),
-      // Spring Boot embedded server에 대응하는 Node HTTP runtime이다.
+      // Node의 createServer로 지정한 port에서 HTTP 요청을 받도록 연결한다.
       Layer.provide(NodeHttpServer.layer(createServer, { port }))
     )
   })
