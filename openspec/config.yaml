@@ -1,0 +1,23 @@
+schema: spec-driven
+
+context: |
+  pnpm TypeScript monorepo for studying Effect.
+  Week 1 implemented a Todo CLI using domain/services/programs/layers.
+  Week 2 extends that core with an HTTP server using Effect HttpApi, Schema,
+  Context.Tag, Layer, @effect/sql, and SQLite.
+  Preserve the dependency direction domain <- services <- programs/layers.
+  Write artifacts in Korean while keeping technical terms in English.
+
+rules:
+  proposal:
+    - State study goals separately from product behavior.
+    - Include explicit non-goals.
+  specs:
+    - Use testable GIVEN/WHEN/THEN scenarios.
+    - Keep implementation details in design.md.
+  design:
+    - Explain how Spring concepts are translated into Effect composition.
+    - Record error, request context, transaction, audit, and lifecycle decisions.
+  tasks:
+    - Use numbered checkboxes and include focused validation for each group.
+    - Keep gRPC, ORM, outbox, and OpenTelemetry exporter implementation out of scope.
