@@ -2,6 +2,9 @@ packages:
   - "assignments/*"
   - "packages/*"
 
+onlyBuiltDependencies:
+  - better-sqlite3
+
 catalog:
   "@effect/cli": "^0.75.2"
   "@effect/experimental": "^0.60.0"
