@@ -6,7 +6,7 @@ import { expect, it } from "@effect/vitest"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { TodoApiLive, requestContextMiddleware } from "../src/adapters/http/live"
+import { TodoApiLive, requestLifecycleMiddleware } from "../src/adapters/http/live"
 import { REQUEST_ID_HEADER } from "../src/adapters/http/requestMetadata"
 import { IdGeneratorLive } from "../src/layers/IdGenerator"
 import { AuditLogLive, SqliteSchemaLive } from "../src/layers/SqlitePersistence"
@@ -83,7 +83,7 @@ const makeApp = (dbFile: string) => {
     NodeHttpServer.layerContext
   )
   const { handler, dispose } = HttpApiBuilder.toWebHandler(baseLayer, {
-    middleware: requestContextMiddleware
+    middleware: requestLifecycleMiddleware
   })
 
   return { handler, dispose, dbFile, logs } satisfies TestApp
@@ -136,7 +136,7 @@ const makeDefectApp = (dbFile: string) => {
     NodeHttpServer.layerContext
   )
   const { handler, dispose } = HttpApiBuilder.toWebHandler(baseLayer, {
-    middleware: requestContextMiddleware
+    middleware: requestLifecycleMiddleware
   })
 
   return { handler, dispose, dbFile, logs } satisfies TestApp

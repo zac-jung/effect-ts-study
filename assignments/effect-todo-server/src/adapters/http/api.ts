@@ -2,13 +2,17 @@ import {
   HttpApi,
   HttpApiEndpoint,
   HttpApiGroup,
+  HttpApiMiddleware,
   HttpApiSchema
 } from "@effect/platform"
 import { Schema } from "effect"
 import { ProblemDetails } from "./errorContract"
 import { ACTOR_ID_HEADER, REQUEST_ID_HEADER } from "./requestMetadata"
 import { TodoId, TodoStatus, TodoTitle } from "../../domain/Todo"
-import { RequestContextIdentifier } from "../../services/RequestContext"
+import {
+  RequestContext,
+  RequestContextIdentifier
+} from "../../services/RequestContext"
 
 export const TodoResponse = Schema.Struct({
   id: TodoId,
@@ -35,6 +39,16 @@ const TodoIdParam = HttpApiSchema.param(
   "id",
   Schema.NumberFromString.pipe(Schema.int())
 )
+
+/**
+ * 요청마다 RequestMetadata를 만들고 RequestContext로 handler에 주입하는 middleware contract.
+ * provides 선언 덕분에 handler가 요구하는 RequestContext를 middleware가 채운다는 사실을
+ * HttpApi type system도 알 수 있다.
+ */
+export class RequestContextMiddleware extends HttpApiMiddleware.Tag<RequestContextMiddleware>()(
+  "RequestContextMiddleware",
+  { provides: RequestContext }
+) {}
 
 const TodoErrors = HttpApiGroup.make("todos")
   .addError(ProblemDetails, { status: 400 })
@@ -65,4 +79,4 @@ export const TodoApi = HttpApi.make("TodoApi").add(
         .setHeaders(RequestHeaders)
         .addSuccess(HttpApiSchema.NoContent)
     )
-)
+).middleware(RequestContextMiddleware)

@@ -3,7 +3,7 @@ import { NodeHttpServer } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { Config, Effect, Layer } from "effect"
 import { createServer } from "node:http"
-import { TodoApiLive, requestContextMiddleware } from "../adapters/http/live"
+import { TodoApiLive, requestLifecycleMiddleware } from "../adapters/http/live"
 import { IdGeneratorLive } from "../layers/IdGenerator"
 import { AuditLogLive, SqliteSchemaLive } from "../layers/SqlitePersistence"
 import { TodoRepositoryLive } from "../layers/TodoRepositoryLive"
@@ -43,15 +43,17 @@ export const makePersistenceLive = (dbFile: string) =>
   )
 
 /**
- * 환경변수를 읽어 HTTP API, SQLite service, NodeHttpServer를 하나의 Layer로 조립한다.
- * 여기서는 조립만 하며 아직 서버를 실행하지 않는다. main.ts의 Layer.launch가 실행한다.
+ * Effect.gen의 결과는 "실행하면 Layer를 반환하는 Effect<Layer>"다.
+ * 그대로 실행하면 Layer 객체만 반환하고 서버는 시작되지 않는다.
+ * unwrapEffect가 Effect 껍질을 벗겨 ServerLive를 바로 조립 가능한 Layer로 만든다.
+ * 여기서는 조립만 하며, main.ts의 Layer.launch가 이 Layer를 실제로 실행한다.
  */
 export const ServerLive = Layer.unwrapEffect(
   Effect.gen(function* () {
     // 실제 Layer가 만들어질 때 runtime 환경변수를 읽는다.
     const { port, dbFile } = yield* ServerConfig
 
-    return HttpApiBuilder.serve(requestContextMiddleware).pipe(
+    return HttpApiBuilder.serve(requestLifecycleMiddleware).pipe(
       // 요청을 Todo endpoint handler로 연결한다.
       Layer.provide(TodoApiLive),
       // Handler가 사용할 DB/repository/transaction service를 연결한다.
