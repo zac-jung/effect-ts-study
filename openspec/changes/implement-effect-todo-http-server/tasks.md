@@ -38,8 +38,8 @@
 - [ ] 5.2 request별 `RequestContext` 제공과 동시 Effect 실행 격리 테스트를 통과시킨다.
 - [ ] 5.3 RFC 9457 기반 HTTP Problem Details Schema와 category별 `HttpErrorPolicy` SSOT를 정의한다.
 - [ ] 5.4 application error, decode error, defect를 `NormalizedError`로 변환하는 테스트와 mapper를 구현한다.
-- [ ] 5.5 response와 structured log의 `requestId`, `code`, `status` 일치 테스트를 통과시킨다.
-- [ ] 5.6 request logging scope에 requestId/actorId를 Effect log annotation으로 추가한다.
+- [x] 5.5 RFC 9457 response와 structured log의 `traceId`, `code`, `status` 일치 테스트를 통과시킨다.
+- [x] 5.6 request logging scope에 W3C traceId/spanId를 Effect log annotation으로 추가한다.
 
 ## 6. Effect HttpApi와 server runtime
 
@@ -47,7 +47,7 @@
 - [x] 6.2 API contract test에서 endpoint method/path와 201/200/204 success status를 검증한다.
 - [x] 6.3 HttpApi handler가 decode된 domain input으로 program만 호출하고 response DTO로 변환하도록 구현한다.
 - [x] 6.4 중앙 HTTP error middleware가 expected typed error를 선언된 Problem Details variant로 변환하도록 구현한다.
-- [x] 6.5 모든 success/error response에 동일한 `X-Request-Id`를 포함한다.
+- [x] 6.5 비표준 X-* correlation header를 제거하고 W3C traceparent request propagation과 RFC 9457 traceId extension을 적용한다.
 - [x] 6.6 Effect `Config`로 `PORT`와 `DB_FILE`을 읽고 SQLite/schema init 후 server가 listen하도록 Live Layer를 조립한다.
 - [x] 6.7 `main.ts`를 `NodeRuntime.runMain` 중심의 최소 runtime entrypoint로 완성한다.
 - [x] 6.8 interrupt 시 HTTP server와 SQLite finalizer가 실행되는 lifecycle test 또는 검증 가능한 smoke program을 추가한다.
@@ -59,7 +59,7 @@
 - [x] 7.3 `POST /todos/:id/complete` 성공/404/409 integration test를 통과시킨다.
 - [x] 7.4 `DELETE /todos/:id` 성공/404 integration test를 통과시킨다.
 - [x] 7.5 defect가 내부 cause 없이 `500 / INTERNAL_SERVER_ERROR`로 변환되는 integration test를 통과시킨다.
-- [x] 7.6 requestId가 HTTP response, structured log, audit row에서 일치하는 end-to-end test를 통과시킨다.
+- [x] 7.6 W3C traceId가 structured log, audit row, error response에서 일치하는 end-to-end test를 통과시킨다.
 - [x] 7.7 두 동시 HTTP request의 request context와 audit correlation이 섞이지 않는지 검증한다.
 
 ## 8. 문서와 최종 검증

@@ -5,7 +5,7 @@
 ## What Changes
 
 - Effect `HttpApi`와 `Schema`로 Todo HTTP API 4개와 request/response contract를 정의한다.
-- request마다 `requestId`와 `actorId`를 표준 `RequestContext`로 생성·검증·전파한다.
+- request마다 W3C `traceparent`를 검증하거나 생성하고 `traceId` 중심의 `RequestContext`로 전파한다.
 - tagged application error를 중앙 HTTP error middleware에서 RFC 9457 기반 응답으로 변환한다.
 - HTTP response, structured log, 향후 telemetry가 같은 normalized error metadata를 사용한다.
 - file/memory persistence를 SQLite와 `@effect/sql` 기반 Layer로 교체한다.

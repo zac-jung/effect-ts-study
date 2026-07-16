@@ -20,7 +20,7 @@ export const initializeSqliteSchema = Effect.gen(function* () {
   yield* sql`
     CREATE TABLE IF NOT EXISTS audit_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      request_id TEXT NOT NULL,
+      trace_id TEXT NOT NULL,
       actor_id TEXT NOT NULL,
       action TEXT NOT NULL,
       target TEXT NOT NULL,
@@ -40,9 +40,9 @@ export const AuditLogLive = Layer.effect(
     return AuditLog.of({
       append: (record: AuditRecord) =>
         sql`
-          INSERT INTO audit_logs (request_id, actor_id, action, target, result, occurred_at)
+          INSERT INTO audit_logs (trace_id, actor_id, action, target, result, occurred_at)
           VALUES (
-            ${record.requestId},
+            ${record.traceId},
             ${record.actorId},
             ${record.action},
             ${record.target},

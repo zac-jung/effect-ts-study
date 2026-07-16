@@ -71,14 +71,14 @@ const readAuditRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
 
   return yield* sql<{
-    readonly request_id: string
+    readonly trace_id: string
     readonly actor_id: string
     readonly action: string
     readonly target: string
     readonly result: string
     readonly occurred_at: number
   }>`
-    SELECT request_id, actor_id, action, target, result, occurred_at
+    SELECT trace_id, actor_id, action, target, result, occurred_at
     FROM audit_logs
     ORDER BY id
   `
@@ -182,8 +182,8 @@ it.effect("appends audit log rows in sqlite", () =>
   Effect.gen(function* () {
     const auditLog = yield* AuditLog
     const record: AuditRecord = {
-      requestId: "req-1",
-      actorId: "actor-1",
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      actorId: "anonymous",
       action: "CreateTodo",
       target: "todo:101",
       result: "Succeeded",
@@ -194,8 +194,8 @@ it.effect("appends audit log rows in sqlite", () =>
 
     expect(yield* readAuditRows).toEqual([
       {
-        request_id: "req-1",
-        actor_id: "actor-1",
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+        actor_id: "anonymous",
         action: "CreateTodo",
         target: "todo:101",
         result: "Succeeded",
@@ -209,8 +209,8 @@ it.effect("maps sqlite audit failures to typed AuditLogError without leaking sql
   Effect.gen(function* () {
     const auditLog = yield* AuditLog
     const error = yield* auditLog.append({
-      requestId: "req-2",
-      actorId: "actor-2",
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+      actorId: "anonymous",
       action: "DeleteTodo",
       target: "todo:102",
       result: "Succeeded",

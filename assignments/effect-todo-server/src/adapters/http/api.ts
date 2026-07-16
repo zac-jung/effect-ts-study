@@ -7,12 +7,9 @@ import {
 } from "@effect/platform"
 import { Schema } from "effect"
 import { ProblemDetails } from "./errorContract"
-import { ACTOR_ID_HEADER, REQUEST_ID_HEADER } from "./requestMetadata"
+import { TRACEPARENT_HEADER, TraceParentHeader } from "./requestMetadata"
 import { TodoId, TodoStatus, TodoTitle } from "../../domain/Todo"
-import {
-  RequestContext,
-  RequestContextIdentifier
-} from "../../services/RequestContext"
+import { RequestContext } from "../../services/RequestContext"
 
 export const TodoResponse = Schema.Struct({
   id: TodoId,
@@ -31,8 +28,7 @@ export const CreateTodoPayload = Schema.Struct({
 })
 
 export const RequestHeaders = Schema.Struct({
-  [REQUEST_ID_HEADER.toLowerCase()]: Schema.optional(RequestContextIdentifier),
-  [ACTOR_ID_HEADER.toLowerCase()]: Schema.optional(RequestContextIdentifier)
+  [TRACEPARENT_HEADER]: Schema.optional(TraceParentHeader)
 })
 
 const TodoIdParam = HttpApiSchema.param(

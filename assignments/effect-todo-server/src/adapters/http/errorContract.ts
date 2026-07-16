@@ -55,13 +55,14 @@ export const ProblemDetails = Schema.Struct({
   status: Schema.Int,
   detail: Schema.String,
   code: Schema.String,
-  requestId: Schema.String
+  traceId: Schema.String
 })
 
 export type ProblemDetails = Schema.Schema.Type<typeof ProblemDetails>
 
 export interface NormalizedError {
-  readonly requestId: string
+  readonly traceId: string
+  readonly spanId: string
   readonly actorId: string
   readonly operation: string
   readonly category: HttpErrorPolicyKey
@@ -80,7 +81,7 @@ const problemDetailsFrom = (normalized: NormalizedError): ProblemDetails => ({
   status: normalized.status,
   detail: normalized.detail,
   code: normalized.code,
-  requestId: normalized.requestId
+  traceId: normalized.traceId
 })
 
 const makeNormalizedError = (
@@ -91,7 +92,8 @@ const makeNormalizedError = (
   detail: string,
   cause: Cause.Cause<unknown>
 ): NormalizedError => ({
-  requestId: request.requestId,
+  traceId: request.traceId,
+  spanId: request.spanId,
   actorId: request.actorId,
   operation: request.operation,
   category,
@@ -186,9 +188,7 @@ export const normalizeDefect = (
   )
 
 export const toProblemDetails = problemDetailsFrom
-export const toRequestIdHeader = (requestId: string) => ({ "X-Request-Id": requestId })
 export const toErrorResponse = (normalized: NormalizedError) => ({
-  headers: toRequestIdHeader(normalized.requestId),
   body: problemDetailsFrom(normalized)
 })
 

@@ -13,8 +13,10 @@ const TestProgramDeps = Layer.mergeAll(
   MemoryTodoRepository,
   Layer.succeed(AuditLog, { append: () => Effect.void }),
   Layer.succeed(RequestContext, {
-    requestId: "req-test",
-    actorId: "actor-test",
+    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+    spanId: "00f067aa0ba902b7",
+    traceFlags: "01",
+    actorId: "anonymous",
     requestedAt: 0,
     operation: "TestOperation"
   }),

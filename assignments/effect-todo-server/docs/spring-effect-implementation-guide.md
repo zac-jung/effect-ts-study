@@ -156,7 +156,7 @@ HttpApiEndpoint.post("createTodo", "/todos")
 
 ### 학습 목표
 
-`requestId`, `actorId`, operation을 요청별로 격리하되 parameter drilling을 피한다.
+W3C `traceId`, `spanId`, operation을 요청별로 격리하되 parameter drilling을 피한다.
 
 ### Spring 방식
 
@@ -196,16 +196,13 @@ export class RequestContext extends Context.Tag("RequestContext")<
 [`src/adapters/http/requestMetadata.ts`](../src/adapters/http/requestMetadata.ts)
 
 ```txt
-X-Request-Id / X-Actor-Id
+W3C traceparent
   -> Schema decode
+  -> traceId / spanId / traceFlags
   -> RequestMetadata
 ```
 
-HTTP handler가 program을 실행할 때:
-
-```ts
-Effect.provideService(program, RequestContext, metadata)
-```
+HTTP lifecycle middleware가 metadata를 FiberRef로 전달하고, `HttpApiMiddleware.Tag({ provides: RequestContext })`가 handler scope에 주입한다.
 
 Program 내부:
 
@@ -227,11 +224,11 @@ sequenceDiagram
   participant Program as Todo Program
   participant Audit as Audit Builder
 
-  HTTP->>HTTP: Validate or generate requestId
-  HTTP->>Ctx: provideService(metadata)
+  HTTP->>HTTP: Validate or generate W3C trace context
+  HTTP->>Ctx: HttpApiMiddleware.Tag provides metadata
   HTTP->>Program: Execute inside request scope
   Program->>Ctx: yield* RequestContext
-  Ctx-->>Program: requestId / actorId / operation
+  Ctx-->>Program: traceId / spanId / operation
   Program->>Audit: Build immutable AuditRecord
   Note over HTTP,Audit: Request A and B use isolated Effect scopes
 ```
@@ -362,7 +359,7 @@ log level
   "status": 404,
   "detail": "Todo 1 was not found.",
   "code": "TODO_NOT_FOUND",
-  "requestId": "req-123"
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
 }
 ```
 
@@ -391,7 +388,7 @@ flowchart TD
   Policy --> Normalized[NormalizedError]
   Normalized --> Public[ProblemDetails<br/>safe public fields]
   Normalized --> InternalLog[Structured Log<br/>cause and diagnostics]
-  Public --> HTTP[HTTP status + X-Request-Id]
+  Public --> HTTP[RFC 9457 status + traceId extension]
 ```
 
 > **포인트:** HTTP response와 log가 각각 error를 해석하면 값이 어긋난다. 먼저 `NormalizedError` 하나를 만든 뒤 public response와 internal log로 분기한다. Defect의 cause는 response에 노출하지 않는다.
@@ -812,7 +809,7 @@ MockMvc
 | `transactional-audit.test.ts` | audit 실패 시 실제 SQLite rollback |
 | `sqlite-persistence.test.ts` | CRUD/schema/reopen persistence/error mapping |
 | `http-error-contract.test.ts` | error policy/response sanitization |
-| `http-integration.test.ts` | 실제 HTTP contract/requestId/log/audit correlation |
+| `http-integration.test.ts` | W3C traceparent/log/audit correlation |
 | `eslint-boundaries.test.ts` | architecture import boundary |
 
 핵심 rollback test:

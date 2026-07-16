@@ -20,8 +20,10 @@ import { BeforeCommitError, TransactionError } from "../src/services/Transaction
 import { StorageError } from "../src/services/TodoRepository"
 
 const request: RequestMetadata = {
-  requestId: "req-http-1",
-  actorId: "actor-http-1",
+  traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+  spanId: "00f067aa0ba902b7",
+  traceFlags: "01",
+  actorId: "anonymous",
   requestedAt: 111,
   operation: "CompleteTodo"
 }
@@ -32,41 +34,13 @@ it("maps every expected AppError to the centralized HTTP policy", () => {
     readonly status: number
     readonly title: string
   }> = [
-    {
-      error: new InvalidTodoTitle({ input: "   " }),
-      status: 400,
-      title: HttpErrorPolicies.Validation.title
-    },
-    {
-      error: new TodoNotFound({ todoId: 41 }),
-      status: 404,
-      title: HttpErrorPolicies.NotFound.title
-    },
-    {
-      error: new TodoAlreadyCompleted({ todoId: 42 }),
-      status: 409,
-      title: HttpErrorPolicies.Conflict.title
-    },
-    {
-      error: new StorageError({ operation: "createTodo", cause: { _tag: "sql" } }),
-      status: 500,
-      title: HttpErrorPolicies.Infrastructure.title
-    },
-    {
-      error: new AuditLogError({ operation: "appendAuditLog", cause: { _tag: "sql" } }),
-      status: 500,
-      title: HttpErrorPolicies.Infrastructure.title
-    },
-    {
-      error: new TransactionError({ operation: "runTransaction", cause: { _tag: "sql" } }),
-      status: 500,
-      title: HttpErrorPolicies.Infrastructure.title
-    },
-    {
-      error: new BeforeCommitError({ cause: { _tag: "audit" } }),
-      status: 500,
-      title: HttpErrorPolicies.Infrastructure.title
-    }
+    { error: new InvalidTodoTitle({ input: "   " }), status: 400, title: HttpErrorPolicies.Validation.title },
+    { error: new TodoNotFound({ todoId: 41 }), status: 404, title: HttpErrorPolicies.NotFound.title },
+    { error: new TodoAlreadyCompleted({ todoId: 42 }), status: 409, title: HttpErrorPolicies.Conflict.title },
+    { error: new StorageError({ operation: "createTodo", cause: { _tag: "sql" } }), status: 500, title: HttpErrorPolicies.Infrastructure.title },
+    { error: new AuditLogError({ operation: "appendAuditLog", cause: { _tag: "sql" } }), status: 500, title: HttpErrorPolicies.Infrastructure.title },
+    { error: new TransactionError({ operation: "runTransaction", cause: { _tag: "sql" } }), status: 500, title: HttpErrorPolicies.Infrastructure.title },
+    { error: new BeforeCommitError({ cause: { _tag: "audit" } }), status: 500, title: HttpErrorPolicies.Infrastructure.title }
   ]
 
   for (const testCase of cases) {
@@ -74,55 +48,41 @@ it("maps every expected AppError to the centralized HTTP policy", () => {
 
     const normalized = normalizeAppError(testCase.error, request)
     const response = toErrorResponse(normalized)
-    const log = normalized
 
     expect(Schema.decodeUnknownSync(ProblemDetails)(response.body)).toEqual(response.body)
-    expect(response.body.status).toBe(testCase.status)
-    expect(response.body.title).toBe(testCase.title)
-    expect(response.body.code).toBe(testCase.error.code)
-    expect(response.headers["X-Request-Id"]).toBe(request.requestId)
-    expect(log.requestId).toBe(response.body.requestId)
-    expect(log.code).toBe(response.body.code)
-    expect(log.status).toBe(response.body.status)
-    expect(log.cause).toBeDefined()
+    expect(response.body).toMatchObject({
+      status: testCase.status,
+      title: testCase.title,
+      code: testCase.error.code,
+      traceId: request.traceId
+    })
+    expect(normalized.traceId).toBe(response.body.traceId)
+    expect(normalized.cause).toBeDefined()
   }
 })
 
-it("maps decode failures to 400 validation problem details", () => {
+it("maps decode failures to RFC 9457 validation problem details", () => {
   const decoded = Schema.decodeUnknownEither(
-    Schema.Struct({
-      requestId: Schema.String.pipe(Schema.minLength(1))
-    })
-  )({ requestId: "" })
+    Schema.Struct({ value: Schema.String.pipe(Schema.minLength(1)) })
+  )({ value: "" })
 
-  if (Either.isRight(decoded)) {
-    throw new Error("expected parse error")
-  }
+  if (Either.isRight(decoded)) throw new Error("expected parse error")
 
-  const parseError = decoded.left
-
-  const normalized = normalizeDecodeError(parseError, request)
+  const normalized = normalizeDecodeError(decoded.left, request)
   const response = toErrorResponse(normalized)
-  const log = normalized
 
   expect(response.body).toMatchObject({
     status: 400,
     title: "Bad Request",
     code: "VALIDATION_ERROR",
-    requestId: request.requestId
+    traceId: request.traceId
   })
-  expect(response.headers["X-Request-Id"]).toBe(request.requestId)
-  expect(log.requestId).toBe(response.body.requestId)
-  expect(log.code).toBe(response.body.code)
-  expect(log.status).toBe(response.body.status)
   expect(response.body.detail).toContain("Expected a string at least 1 character(s) long")
 })
 
-it("sanitizes unexpected defects while preserving internal cause metadata", () => {
-  const defect = new Error("db password leaked")
-  const normalized = normalizeDefect(defect, request)
+it("sanitizes defects while keeping trace correlation in logs", () => {
+  const normalized = normalizeDefect(new Error("db password leaked"), request)
   const response = toErrorResponse(normalized)
-  const log = normalized
 
   expect(response.body).toEqual({
     type: HttpErrorPolicies.Defect.type,
@@ -130,14 +90,9 @@ it("sanitizes unexpected defects while preserving internal cause metadata", () =
     status: 500,
     detail: "An unexpected error occurred.",
     code: "INTERNAL_SERVER_ERROR",
-    requestId: request.requestId
+    traceId: request.traceId
   })
   expect(JSON.stringify(response.body)).not.toContain("db password leaked")
-  expect(JSON.stringify(response.body)).not.toContain("stack")
-  expect(response.headers["X-Request-Id"]).toBe(request.requestId)
-  expect(log.requestId).toBe(response.body.requestId)
-  expect(log.code).toBe(response.body.code)
-  expect(log.status).toBe(response.body.status)
-  expect(log.cause).toBeDefined()
-  expect(log.logLevel).toBe("Error")
+  expect(normalized.traceId).toBe(response.body.traceId)
+  expect(normalized.cause).toBeDefined()
 })

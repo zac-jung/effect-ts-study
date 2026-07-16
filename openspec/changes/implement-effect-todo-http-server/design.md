@@ -70,20 +70,38 @@ layers + adapters/http <- server <- main
 
 ### 2. RequestContext는 request별 Context.Tag로 제공
 
+표준 기준:
+
+- W3C Trace Context: https://www.w3.org/TR/trace-context/
+- RFC 6648 (`X-` prefix 비권장): https://www.rfc-editor.org/rfc/rfc6648.html
+- RFC 9457 Problem Details: https://www.rfc-editor.org/rfc/rfc9457.html
+
 transport-neutral metadata:
 
 ```ts
 interface RequestMetadata {
-  readonly requestId: string
+  readonly traceId: string
+  readonly spanId: string
+  readonly traceFlags: string
   readonly actorId: string
   readonly requestedAt: number
   readonly operation: string
 }
 ```
 
-HTTP middleware는 header를 Schema로 검증하고 값이 없으면 request id를 생성한다. `actorId` 기본값은 `anonymous`다. 생성한 값을 request 처리 Effect 전체에 `Effect.provideService(RequestContext, metadata)`로 제공한다.
+HTTP lifecycle middleware는 W3C Trace Context `traceparent` header를 Schema로 검증하고 값이 없으면 표준 형식의 trace context를 생성한다. 비표준 actor header는 사용하지 않으며 인증 middleware 도입 전 `actorId` 기본값은 `anonymous`다. 생성한 metadata는 request-local `FiberRef`로 같은 request fiber 안의 typed API middleware에 전달한다. `HttpApiMiddleware.Tag`의 `provides: RequestContext` 선언이 metadata를 downstream handler의 `RequestContext` service로 주입한다. Handler는 직접 metadata를 재생성하거나 `Effect.provideService`를 호출하지 않고 `yield* RequestContext`로 읽는다.
 
-직접 `FiberRef`, Node `AsyncLocalStorage`, global singleton은 노출하지 않는다. 전 구간 parameter drilling도 하지 않는다. `RequestContext` dependency는 Effect의 `R` channel에 남고 test에서 fake value로 제공한다.
+```txt
+requestLifecycleMiddleware
+→ metadata 1회 생성
+→ request-local FiberRef 전달
+→ RequestContextMiddleware.Tag
+→ RequestContext로 handler에 주입
+→ downstream 실행
+→ response/log/error 후처리
+```
+
+`FiberRef`는 HTTP adapter 내부 전달 구현으로만 사용하고 domain/program에 노출하지 않는다. Node `AsyncLocalStorage`나 global mutable singleton도 사용하지 않는다. 전 구간 parameter drilling 없이 `RequestContext` dependency는 Effect의 `R` channel에 남고 test에서 fake value로 제공한다.
 
 직접 접근은 `adapters/http`와 `programs`로 제한한다. HTTP error/observability middleware는 adapter 안에 두고, program이 request metadata를 포함한 immutable audit record를 완성해 `AuditLog`에 넘긴다. AuditLog Layer, domain, repository, server assembly는 `RequestContext`를 읽지 않는다. 이 deny-by-default 경계를 ESLint로 강제한다. gRPC는 이번에 구현하지 않지만 이후 adapter가 같은 `RequestMetadata` contract를 제공할 수 있다.
 
@@ -100,7 +118,7 @@ interface AppError {
 
 예: `TodoNotFound`는 `category: "NotFound"`, `code: "TODO_NOT_FOUND"`, `todoId`를 가진다. HTTP `404`는 application error에 저장하지 않는다. 이후 다른 transport가 같은 semantic error를 재사용할 수 있어야 하기 때문이다.
 
-HTTP adapter는 application error를 RFC 9457 기반 Problem Details variant로 변환한다. 공통 body는 `type`, `title`, `status`, `detail`, `code`, `requestId`를 가진다. 내부 cause와 stack은 response에서 제외한다.
+HTTP adapter는 application error를 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) 기반 Problem Details variant로 변환한다. 공통 body는 `type`, `title`, `status`, `detail`, `code`, extension member `traceId`를 가진다. 내부 cause와 stack은 response에서 제외한다.
 
 `HttpErrorPolicy` descriptor를 semantic category별 HTTP status, title, log level의 SSOT로 사용한다. `HttpApi.addError`, normalization, logging이 같은 descriptor를 참조한다.
 
@@ -108,7 +126,7 @@ HTTP adapter는 application error를 RFC 9457 기반 Problem Details variant로 
 
 ### 4. NormalizedError를 response와 observability의 연결점으로 사용
 
-한 번 생성한 `NormalizedError`에서 HTTP response와 structured log를 파생한다. 두 결과의 `requestId`, `code`, `status`는 항상 같다. log에는 category, operation, safe metadata, 내부 cause/stack을 추가할 수 있다.
+한 번 생성한 `NormalizedError`에서 HTTP response와 structured log를 파생한다. 두 결과의 `traceId`, `code`, `status`는 항상 같다. log에는 category, operation, safe metadata, 내부 cause/stack을 추가할 수 있다.
 
 Request middleware는 `Effect.annotateLogs`로 request metadata를 현재 Effect logging scope에 추가한다. 향후 OTel adapter는 domain error를 변경하지 않고 normalized metadata를 span/event attribute로 변환한다.
 
@@ -133,7 +151,7 @@ todos
 
 audit_logs
 - id INTEGER PRIMARY KEY AUTOINCREMENT
-- request_id TEXT NOT NULL
+- trace_id TEXT NOT NULL
 - actor_id TEXT NOT NULL
 - action TEXT NOT NULL
 - target TEXT NOT NULL
@@ -241,7 +259,7 @@ DB/schema init 실패 시 server는 listen하지 않는다. `main.ts`는 Live La
 - SQLite in-memory integration: mutation+audit commit, main failure rollback, audit failure rollback
 - lifecycle unit/fake test: hook order와 phase별 failure policy
 - HTTP integration: 4 endpoint, validation, 404/409/500 contract
-- observability test: response/log의 requestId/code/status 일치
+- observability test: RFC 9457 response/log의 traceId/code/status 일치
 - concurrency test: request context 격리
 - architecture validation: lint, typecheck
 

@@ -31,8 +31,10 @@ const makePersistenceLive = (
   ).pipe(Layer.provideMerge(makeSqliteMemoryLive()))
 
 const requestMetadata: RequestMetadata = {
-  requestId: "req-transaction",
-  actorId: "actor-1",
+  traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+  spanId: "00f067aa0ba902b7",
+  traceFlags: "01",
+  actorId: "anonymous",
   requestedAt: 1234,
   operation: "CreateTodo"
 }
@@ -41,14 +43,14 @@ const readAuditRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
 
   return yield* sql<{
-    readonly request_id: string
+    readonly trace_id: string
     readonly actor_id: string
     readonly action: string
     readonly target: string
     readonly result: string
     readonly occurred_at: number
   }>`
-    SELECT request_id, actor_id, action, target, result, occurred_at
+    SELECT trace_id, actor_id, action, target, result, occurred_at
     FROM audit_logs
     ORDER BY id
   `
@@ -68,24 +70,24 @@ it.effect("commits sqlite mutation and succeeded audit together for create/compl
     expect(yield* repository.findAll).toEqual([])
     expect(yield* readAuditRows).toEqual([
       {
-        request_id: "req-transaction",
-        actor_id: "actor-1",
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+        actor_id: "anonymous",
         action: "CreateTodo",
         target: "todo:1",
         result: "Succeeded",
         occurred_at: 1234
       },
       {
-        request_id: "req-transaction",
-        actor_id: "actor-1",
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+        actor_id: "anonymous",
         action: "CompleteTodo",
         target: "todo:1",
         result: "Succeeded",
         occurred_at: 1234
       },
       {
-        request_id: "req-transaction",
-        actor_id: "actor-1",
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+        actor_id: "anonymous",
         action: "DeleteTodo",
         target: "todo:1",
         result: "Succeeded",

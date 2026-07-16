@@ -14,16 +14,9 @@ import {
   RequestContext,
   type RequestMetadata,
 } from "../../services/RequestContext";
+import { RequestContextMiddleware, TodoApi, type TodoResponse } from "./api";
 import {
-  RequestContextMiddleware,
-  TodoApi,
-  type TodoResponse,
-} from "./api";
-import {
-  ACTOR_ID_HEADER,
-  DEFAULT_ACTOR_ID,
-  REQUEST_HEADER_VALUE_PATTERN,
-  REQUEST_ID_HEADER,
+  TRACEPARENT_HEADER,
   annotateRequestLogs,
   buildRequestMetadata,
 } from "./requestMetadata";
@@ -38,8 +31,7 @@ import {
 } from "./errorContract";
 
 interface HeaderInput {
-  readonly requestId?: string;
-  readonly actorId?: string;
+  readonly traceparent?: string;
 }
 
 // HttpApp middleware에서 만든 metadata를 같은 request fiber 안의 tagged middleware로 전달한다.
@@ -61,26 +53,14 @@ const operationFromRequest = (method: string, url: string): string => {
   return `${method} ${pathname}`;
 };
 
-const responseRequestId = (
-  candidate: string | undefined,
-  fallback: string,
-): string =>
-  candidate !== undefined &&
-  candidate.length >= 1 &&
-  candidate.length <= 128 &&
-  REQUEST_HEADER_VALUE_PATTERN.test(candidate)
-    ? candidate
-    : fallback;
+const generateTraceParent = Effect.sync(() => {
+  const traceId = globalThis.crypto.randomUUID().replaceAll("-", "");
+  const spanId = globalThis.crypto
+    .randomUUID()
+    .replaceAll("-", "")
+    .slice(0, 16);
 
-const fallbackMetadata = (
-  requestId: string,
-  requestedAt: number,
-  operation: string,
-): RequestMetadata => ({
-  requestId,
-  actorId: DEFAULT_ACTOR_ID,
-  requestedAt,
-  operation,
+  return `00-${traceId}-${spanId}-00`;
 });
 
 const logNormalizedError = (normalized: NormalizedError) =>
@@ -93,9 +73,20 @@ const normalizedToResponse = (normalized: NormalizedError) => {
 
   return HttpServerResponse.unsafeJson(response.body, {
     status: normalized.status,
-    headers: response.headers,
   });
 };
+
+const buildGeneratedMetadata = (
+  traceparent: string,
+  requestedAt: number,
+  operation: string,
+): Effect.Effect<RequestMetadata> =>
+  buildRequestMetadata({
+    headers: {},
+    requestedAt,
+    operation,
+    generateTraceParent: Effect.succeed(traceparent),
+  }).pipe(Effect.orDie);
 
 const resolveMetadata = (
   headers: HeaderInput,
@@ -104,27 +95,23 @@ const resolveMetadata = (
 ): Effect.Effect<RequestMetadata, never> =>
   Effect.gen(function* () {
     const requestedAt = yield* Clock.currentTimeMillis;
-    const generatedRequestId = yield* Effect.sync(() =>
-      globalThis.crypto.randomUUID(),
-    );
+    const generatedTraceParent = yield* generateTraceParent;
     const operation = operationFromRequest(method, url);
 
     const decoded = yield* buildRequestMetadata({
       headers,
       requestedAt,
       operation,
-      generateRequestId: Effect.succeed(generatedRequestId),
+      generateTraceParent: Effect.succeed(generatedTraceParent),
     }).pipe(Effect.either);
 
-    if (decoded._tag === "Right") {
-      return decoded.right;
-    }
-
-    return fallbackMetadata(
-      responseRequestId(headers.requestId, generatedRequestId),
-      requestedAt,
-      operation,
-    );
+    return decoded._tag === "Right"
+      ? decoded.right
+      : yield* buildGeneratedMetadata(
+          generatedTraceParent,
+          requestedAt,
+          operation,
+        );
   });
 
 const resolveMetadataOrValidationResponse = (
@@ -137,24 +124,20 @@ const resolveMetadataOrValidationResponse = (
 > =>
   Effect.gen(function* () {
     const requestedAt = yield* Clock.currentTimeMillis;
-    const generatedRequestId = yield* Effect.sync(() =>
-      globalThis.crypto.randomUUID(),
-    );
+    const generatedTraceParent = yield* generateTraceParent;
     const operation = operationFromRequest(method, url);
 
     const decoded = yield* buildRequestMetadata({
       headers,
       requestedAt,
       operation,
-      generateRequestId: Effect.succeed(generatedRequestId),
+      generateTraceParent: Effect.succeed(generatedTraceParent),
     }).pipe(Effect.either);
 
-    if (decoded._tag === "Right") {
-      return decoded.right;
-    }
+    if (decoded._tag === "Right") return decoded.right;
 
-    const metadata = fallbackMetadata(
-      responseRequestId(headers.requestId, generatedRequestId),
+    const metadata = yield* buildGeneratedMetadata(
+      generatedTraceParent,
       requestedAt,
       operation,
     );
@@ -223,22 +206,29 @@ const renderDecodeOrDefectResponse = (
 };
 
 /**
- * HttpApi middleware가 요청마다 실행해 RequestMetadata를 반환한다.
- * TodoApi의 provides 선언이 이 값을 RequestContext로 downstream handler에 주입한다.
+ * Layer.succeed(Tag, implementation)는 DI key에 이미 만들어진 구현값을 등록한다.
+ * 여기서 구현값은 요청마다 실행되어 RequestMetadata를 반환하는 Effect다.
+ *
+ * HttpApiBuilder 내부 동작을 풀어쓰면:
+ * 1. 이 Effect를 실행해 RequestMetadata를 얻는다.
+ * 2. API의 `provides: RequestContext` 선언을 확인한다.
+ * 3. `Effect.provideService(handler, RequestContext, metadata)`로 handler를 실행한다.
+ * 4. Handler는 `yield* RequestContext`로 같은 metadata를 읽는다.
  */
 export const RequestContextMiddlewareLive = Layer.succeed(
+  // 구현을 등록할 HttpApi middleware DI key.
   RequestContextMiddleware,
+  // 이 Effect 자체가 middleware 구현이며 HTTP 요청마다 한 번 실행된다.
   Effect.gen(function* () {
-    // Outer HttpApp middleware가 같은 request fiber에 저장한 metadata를 꺼낸다.
+    // Outer lifecycle middleware가 FiberRef에 넣은 현재 요청 metadata를 읽는다.
     const metadata = yield* currentRequestMetadata;
     if (Option.isSome(metadata)) return metadata.value;
 
-    // Tagged middleware만 단독 사용해도 동작하도록 raw request에서 fallback 생성한다.
+    // Lifecycle middleware 없이 단독 사용한 경우 raw request에서 metadata를 만든다.
     const request = yield* HttpServerRequest.HttpServerRequest;
     return yield* resolveMetadata(
       {
-        requestId: request.headers[REQUEST_ID_HEADER.toLowerCase()],
-        actorId: request.headers[ACTOR_ID_HEADER.toLowerCase()],
+        traceparent: request.headers[TRACEPARENT_HEADER],
       },
       request.method,
       request.url,
@@ -246,6 +236,13 @@ export const RequestContextMiddlewareLive = Layer.succeed(
   }),
 );
 
+/**
+ * 모든 Todo handler가 공유하는 application error boundary.
+ * Program 성공값은 HTTP response로 encode하고, typed AppError/defect는 한 곳에서
+ * NormalizedError → structured log → RFC 9457 response로 변환한다.
+ * 반환 type의 error가 never이므로 이 경계를 지난 application error는 모두 response가 된다.
+ * Handler 실행 전 발생하는 header/path/payload decode error는 requestLifecycleMiddleware가 처리한다.
+ */
 const execute = <A, R>(
   program: Effect.Effect<A, KnownAppError, R>,
   metadata: RequestMetadata,
@@ -274,7 +271,14 @@ const execute = <A, R>(
  *
  * Effect.gen은 Effect 작업을 위에서 아래로 작성하는 문법이다.
  * 지금 실행하지 않고 요청마다 실행될 Effect를 만들며, yield*는 각 작업을 실행해 성공값을 꺼낸다.
- * 전체 순서: metadata 생성 → downstream 실행 → requestId 보정 → success/error log.
+ *
+ * requestLifecycleMiddleware
+ * → metadata 1회 생성
+ * → request-local FiberRef 전달
+ * → RequestContextMiddleware.Tag
+ * → RequestContext로 handler에 주입
+ * → downstream 실행
+ * → response/log/error 후처리
  */
 export const requestLifecycleMiddleware = (
   httpApp: HttpApp.Default,
@@ -283,12 +287,10 @@ export const requestLifecycleMiddleware = (
     // HttpServerRequest Context service에서 현재 요청을 꺼낸다. Spring의 request 주입에 가깝다.
     const request = yield* HttpServerRequest.HttpServerRequest;
     const headers = {
-      requestId: request.headers[REQUEST_ID_HEADER.toLowerCase()],
-      actorId: request.headers["x-actor-id"],
+      traceparent: request.headers[TRACEPARENT_HEADER],
     };
 
-    // resolve...가 반환한 Effect를 실행해 metadata 또는 400 response를 성공값으로 꺼낸다.
-    // requestId가 없으면 생성하고 header가 잘못됐으면 400 response를 만든다.
+    // traceparent가 없으면 생성하고 W3C 형식이 아니면 400 response를 만든다.
     const metadataOrResponse = yield* resolveMetadataOrValidationResponse(
       headers,
       request.method,
@@ -302,30 +304,18 @@ export const requestLifecycleMiddleware = (
 
     const metadata = metadataOrResponse;
 
-    // withPreResponseHandler는 downstream response가 client로 나가기 직전에 실행할 hook을 붙인다.
-    // Framework decode error를 공통 형식으로 바꾸고 X-Request-Id header를 보장한다.
+    // withPreResponseHandler는 response가 client로 나가기 직전에 framework decode error를 통일한다.
+    // W3C traceparent는 요청 전파 header이므로 response에 임의로 echo하지 않는다.
     const app = HttpApp.withPreResponseHandler(
       httpApp,
       (_request, response) => {
         const normalized = normalizeFrameworkDecodeResponse(response, metadata);
 
-        if (normalized === undefined) {
-          // succeed는 이미 계산된 response 값을 실패하지 않는 Effect로 감싼다.
-          return Effect.succeed(
-            response.headers[REQUEST_ID_HEADER.toLowerCase()] === undefined
-              ? HttpServerResponse.setHeader(
-                  response,
-                  REQUEST_ID_HEADER,
-                  metadata.requestId,
-                )
-              : response,
-          );
-        }
-
-        // log Effect 실행 후 as가 성공값을 공통 error response로 교체한다.
-        return logNormalizedError(normalized).pipe(
-          Effect.as(normalizedToResponse(normalized)),
-        );
+        return normalized === undefined
+          ? Effect.succeed(response)
+          : logNormalizedError(normalized).pipe(
+              Effect.as(normalizedToResponse(normalized)),
+            );
       },
     );
 
@@ -339,28 +329,27 @@ export const requestLifecycleMiddleware = (
     // annotateRequestLogs는 아래 app의 모든 Effect log에 metadata annotation을 붙인다.
     const provided = annotateRequestLogs(appWithRequestMetadata, metadata);
 
-    // tap은 provided app을 실행하고 response로 log를 남기되 원래 response는 그대로 반환한다.
-    return yield* Effect.tap(
-      provided,
-      (response: HttpServerResponse.HttpServerResponse) =>
-        response.status >= 400
-          ? Effect.void
-          : Effect.logInfo("http_request_success").pipe(
-              Effect.annotateLogs({
-                requestId:
-                  response.headers[REQUEST_ID_HEADER.toLowerCase()] ??
-                  metadata.requestId,
-                actorId: metadata.actorId,
-                operation: metadata.operation,
-                status: response.status,
-              }),
-            ),
-    ).pipe(
-      // catchAllCause는 typed error와 예상 못 한 defect를 모두 잡아 HTTP error response로 바꾼다.
+    // 여기서 route → Schema validation → handler → program을 실제로 실행하고 response를 받는다.
+    const response = yield* provided.pipe(
       Effect.catchAllCause((cause) =>
         renderDecodeOrDefectResponse(cause, metadata),
       ),
     );
+
+    // 성공 response만 structured log로 남긴다. Error response는 위 error boundary가 기록한다.
+    if (response.status < 400) {
+      yield* Effect.logInfo("http_request_success").pipe(
+        Effect.annotateLogs({
+          traceId: metadata.traceId,
+          spanId: metadata.spanId,
+          actorId: metadata.actorId,
+          operation: metadata.operation,
+          status: response.status,
+        }),
+      );
+    }
+
+    return response;
   });
 
 const toTodoResponse = (todo: {
@@ -377,17 +366,10 @@ const toTodoResponse = (todo: {
   completedAt: todo.completedAt,
 });
 
-const jsonResponse = <A>(status: number, body: A, requestId: string) =>
-  HttpServerResponse.unsafeJson(body, {
-    status,
-    headers: { [REQUEST_ID_HEADER]: requestId },
-  });
+const jsonResponse = <A>(status: number, body: A) =>
+  HttpServerResponse.unsafeJson(body, { status });
 
-const noContentResponse = (requestId: string) =>
-  HttpServerResponse.empty({
-    status: 204,
-    headers: { [REQUEST_ID_HEADER]: requestId },
-  });
+const noContentResponse = HttpServerResponse.empty({ status: 204 });
 
 const TodoHandlersLive = HttpApiBuilder.group(TodoApi, "todos", (handlers) =>
   handlers
@@ -396,7 +378,7 @@ const TodoHandlersLive = HttpApiBuilder.group(TodoApi, "todos", (handlers) =>
         // RequestContext는 tagged middleware가 이 handler scope에 주입한다.
         const metadata = yield* RequestContext;
         return yield* execute(addTodo(payload.title), metadata, ({ todo }) =>
-          jsonResponse(201, toTodoResponse(todo), metadata.requestId),
+          jsonResponse(201, toTodoResponse(todo)),
         );
       }),
     )
@@ -404,7 +386,7 @@ const TodoHandlersLive = HttpApiBuilder.group(TodoApi, "todos", (handlers) =>
       Effect.gen(function* () {
         const metadata = yield* RequestContext;
         return yield* execute(listTodos(), metadata, ({ todos }) =>
-          jsonResponse(200, todos.map(toTodoResponse), metadata.requestId),
+          jsonResponse(200, todos.map(toTodoResponse)),
         );
       }),
     )
@@ -412,15 +394,17 @@ const TodoHandlersLive = HttpApiBuilder.group(TodoApi, "todos", (handlers) =>
       Effect.gen(function* () {
         const metadata = yield* RequestContext;
         return yield* execute(doneTodo(path.id), metadata, ({ todo }) =>
-          jsonResponse(200, toTodoResponse(todo), metadata.requestId),
+          jsonResponse(200, toTodoResponse(todo)),
         );
       }),
     )
     .handle("deleteTodo", ({ path }) =>
       Effect.gen(function* () {
         const metadata = yield* RequestContext;
-        return yield* execute(deleteTodo(path.id), metadata, () =>
-          noContentResponse(metadata.requestId),
+        return yield* execute(
+          deleteTodo(path.id),
+          metadata,
+          () => noContentResponse,
         );
       }),
     ),

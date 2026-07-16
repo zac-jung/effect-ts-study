@@ -36,7 +36,7 @@ The system MUST record enough metadata to correlate every successful Todo mutati
 
 #### Scenario: 성공 audit 내용
 - **WHEN** Todo mutation이 commit된다
-- **THEN** audit record에는 `requestId`, `actorId`, action, target, `Succeeded`, `occurredAt`이 포함된다
+- **THEN** audit record에는 W3C `traceId`, `actorId`, action, target, `Succeeded`, `occurredAt`이 포함된다
 
 #### Scenario: Mutation별 action
 - **WHEN** create, complete, delete가 각각 commit된다

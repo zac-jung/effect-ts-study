@@ -8,7 +8,7 @@ export const AuditResult = Schema.Literal("Succeeded")
 export type AuditResult = Schema.Schema.Type<typeof AuditResult>
 
 export const AuditRecord = Schema.Struct({
-  requestId: Schema.String,
+  traceId: Schema.String,
   actorId: Schema.String,
   action: AuditAction,
   target: Schema.String,
