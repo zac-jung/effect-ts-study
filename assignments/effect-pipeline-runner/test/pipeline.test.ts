@@ -1,8 +1,18 @@
 import { expect, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, Ref, TestClock } from "effect"
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Ref,
+  TestClock
+} from "effect"
 import {
   CommandFailed,
   type Job,
+  JobTimedOut,
   type Stage,
   TransientCommandError,
   runPipeline
@@ -124,6 +134,80 @@ it.effect("retries transient failures up to maxRetries", () =>
     })
     expect(yield* Ref.get(attempts)).toBe(3)
     expect(yield* Ref.get(cleanupCount)).toBe(1)
+  })
+)
+
+it.effect("records the last transient error after retries are exhausted", () =>
+  Effect.gen(function* () {
+    const attempts = yield* Ref.make(0)
+    const cleanupCount = yield* Ref.make(0)
+    const nextStageRuns = yield* Ref.make(0)
+
+    const alwaysTransient: Job = {
+      id: "flaky-lint",
+      policy: {
+        critical: false,
+        maxRetries: 2,
+        timeout: "1 minute"
+      },
+      run: Ref.updateAndGet(attempts, (count) => count + 1).pipe(
+        Effect.flatMap((attempt) =>
+          Effect.fail(
+            new TransientCommandError({
+              jobId: "flaky-lint",
+              reason: `temporary failure ${attempt}`
+            })
+          )
+        )
+      ),
+      cleanup: Ref.update(cleanupCount, (count) => count + 1)
+    }
+
+    const nextStageJob: Job = {
+      id: "build",
+      policy: {
+        critical: true,
+        maxRetries: 0,
+        timeout: "1 minute"
+      },
+      run: Ref.update(nextStageRuns, (count) => count + 1),
+      cleanup: Effect.void
+    }
+
+    const report = yield* runPipeline(
+      [
+        { name: "checks", jobs: [alwaysTransient] },
+        { name: "build", jobs: [nextStageJob] }
+      ],
+      { maxConcurrency: 1 }
+    )
+
+    expect(report).toEqual({
+      status: "SucceededWithWarnings",
+      stages: [
+        {
+          name: "checks",
+          jobs: [
+            {
+              id: "flaky-lint",
+              status: "Failed",
+              attempts: 3,
+              error: new TransientCommandError({
+                jobId: "flaky-lint",
+                reason: "temporary failure 3"
+              })
+            }
+          ]
+        },
+        {
+          name: "build",
+          jobs: [{ id: "build", status: "Succeeded", attempts: 1 }]
+        }
+      ]
+    })
+    expect(yield* Ref.get(attempts)).toBe(3)
+    expect(yield* Ref.get(cleanupCount)).toBe(1)
+    expect(yield* Ref.get(nextStageRuns)).toBe(1)
   })
 )
 
@@ -270,5 +354,244 @@ it.effect("does not exceed maxConcurrency within a stage", () =>
     ])
     expect(report.stages[0]?.jobs.every((job) => job.status === "Succeeded"))
       .toBe(true)
+  })
+)
+
+it.effect("fails the pipeline when a critical job times out", () =>
+  Effect.gen(function* () {
+    const cleanupCounts = yield* Ref.make<Record<string, number>>({})
+    const deployRuns = yield* Ref.make(0)
+
+    const cleanup = (id: string) =>
+      Ref.update(cleanupCounts, (counts) => ({
+        ...counts,
+        [id]: (counts[id] ?? 0) + 1
+      }))
+
+    const pipelineFiber = yield* Effect.fork(
+      runPipeline(
+        [
+          {
+            name: "build",
+            jobs: [
+              {
+                id: "build",
+                policy: {
+                  critical: true,
+                  maxRetries: 0,
+                  timeout: "500 millis"
+                },
+                run: Effect.sleep("10 seconds"),
+                cleanup: cleanup("build")
+              }
+            ]
+          },
+          {
+            name: "deploy",
+            jobs: [
+              {
+                id: "deploy",
+                policy: {
+                  critical: true,
+                  maxRetries: 0,
+                  timeout: "1 minute"
+                },
+                run: Ref.update(deployRuns, (count) => count + 1),
+                cleanup: cleanup("deploy")
+              }
+            ]
+          }
+        ],
+        { maxConcurrency: 1 }
+      )
+    )
+
+    yield* TestClock.adjust("500 millis")
+
+    const exitAfterTimeout = yield* Fiber.poll(pipelineFiber)
+    expect(Option.isSome(exitAfterTimeout)).toBe(true)
+
+    const report = yield* Fiber.join(pipelineFiber)
+
+    expect(report).toEqual({
+      status: "Failed",
+      stages: [
+        {
+          name: "build",
+          jobs: [
+            {
+              id: "build",
+              status: "TimedOut",
+              attempts: 1,
+              error: new JobTimedOut({
+                jobId: "build",
+                timeoutMillis: 500
+              })
+            }
+          ]
+        },
+        {
+          name: "deploy",
+          jobs: [{ id: "deploy", status: "Skipped", attempts: 0 }]
+        }
+      ]
+    })
+    expect(yield* Ref.get(deployRuns)).toBe(0)
+    expect(yield* Ref.get(cleanupCounts)).toEqual({ build: 1 })
+  })
+)
+
+it.effect("interrupts a running sibling after a critical failure", () =>
+  Effect.gen(function* () {
+    const cleanupCounts = yield* Ref.make<Record<string, number>>({})
+    const buildRuns = yield* Ref.make(0)
+    const testStarted = yield* Deferred.make<void>()
+    const lintStarted = yield* Deferred.make<void>()
+
+    const cleanup = (id: string) =>
+      Ref.update(cleanupCounts, (counts) => ({
+        ...counts,
+        [id]: (counts[id] ?? 0) + 1
+      }))
+
+    const testError = new CommandFailed({
+      jobId: "test",
+      reason: "test suite failed"
+    })
+
+    const pipelineFiber = yield* Effect.fork(
+      runPipeline(
+        [
+          {
+            name: "checks",
+            jobs: [
+              {
+                id: "test",
+                policy: {
+                  critical: true,
+                  maxRetries: 0,
+                  timeout: "1 minute"
+                },
+                run: Deferred.succeed(testStarted, undefined).pipe(
+                  Effect.zipRight(Effect.sleep("100 millis")),
+                  Effect.zipRight(Effect.fail(testError))
+                ),
+                cleanup: cleanup("test")
+              },
+              {
+                id: "lint",
+                policy: {
+                  critical: false,
+                  maxRetries: 0,
+                  timeout: "1 minute"
+                },
+                run: Deferred.succeed(lintStarted, undefined).pipe(
+                  Effect.zipRight(Effect.sleep("10 seconds"))
+                ),
+                cleanup: cleanup("lint")
+              }
+            ]
+          },
+          {
+            name: "build",
+            jobs: [
+              {
+                id: "build",
+                policy: {
+                  critical: true,
+                  maxRetries: 0,
+                  timeout: "1 minute"
+                },
+                run: Ref.update(buildRuns, (count) => count + 1),
+                cleanup: cleanup("build")
+              }
+            ]
+          }
+        ],
+        { maxConcurrency: 2 }
+      )
+    )
+
+    yield* Deferred.await(testStarted)
+    yield* Deferred.await(lintStarted)
+    yield* Effect.yieldNow()
+    yield* TestClock.adjust("100 millis")
+    yield* Effect.yieldNow()
+
+    const exitAfterFailure = yield* Fiber.poll(pipelineFiber)
+    expect(Option.isSome(exitAfterFailure)).toBe(true)
+
+    const report = yield* Fiber.join(pipelineFiber)
+
+    expect(report).toEqual({
+      status: "Failed",
+      stages: [
+        {
+          name: "checks",
+          jobs: [
+            {
+              id: "test",
+              status: "Failed",
+              attempts: 1,
+              error: testError
+            },
+            { id: "lint", status: "Interrupted", attempts: 1 }
+          ]
+        },
+        {
+          name: "build",
+          jobs: [{ id: "build", status: "Skipped", attempts: 0 }]
+        }
+      ]
+    })
+    expect(yield* Ref.get(buildRuns)).toBe(0)
+    expect(yield* Ref.get(cleanupCounts)).toEqual({ test: 1, lint: 1 })
+  })
+)
+
+it.effect("interrupts all child jobs when the parent pipeline is interrupted", () =>
+  Effect.gen(function* () {
+    const active = yield* Ref.make(0)
+    const cleanupCounts = yield* Ref.make<Record<string, number>>({})
+    const startedSignals = yield* Effect.forEach(["a", "b", "c"], () =>
+      Deferred.make<void>()
+    )
+
+    const jobs = ["a", "b", "c"].map(
+      (id, index): Job => ({
+        id,
+        policy: {
+          critical: true,
+          maxRetries: 0,
+          timeout: "1 minute"
+        },
+        run: Ref.update(active, (count) => count + 1).pipe(
+          Effect.zipRight(
+            Deferred.succeed(startedSignals[index]!, undefined)
+          ),
+          Effect.zipRight(Effect.sleep("30 seconds")),
+          Effect.ensuring(Ref.update(active, (count) => count - 1))
+        ),
+        cleanup: Ref.update(cleanupCounts, (counts) => ({
+          ...counts,
+          [id]: (counts[id] ?? 0) + 1
+        }))
+      })
+    )
+
+    const pipelineFiber = yield* Effect.fork(
+      runPipeline([{ name: "long-running", jobs }], {
+        maxConcurrency: 3
+      })
+    )
+
+    yield* Effect.forEach(startedSignals, Deferred.await, { discard: true })
+    expect(yield* Ref.get(active)).toBe(3)
+
+    const exit = yield* Fiber.interrupt(pipelineFiber)
+
+    expect(Exit.isInterrupted(exit)).toBe(true)
+    expect(yield* Ref.get(active)).toBe(0)
+    expect(yield* Ref.get(cleanupCounts)).toEqual({ a: 1, b: 1, c: 1 })
   })
 )
